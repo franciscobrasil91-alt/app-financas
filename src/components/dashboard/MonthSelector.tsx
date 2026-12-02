@@ -25,6 +25,24 @@ export function MonthSelector({ mesAtual }: MonthSelectorProps) {
 
   return (
     <div className="flex items-center gap-3">
+      {/* "Hoje" fica à ESQUERDA, num espaço fixo: assim não ocupa o lugar da seta "próximo mês" */}
+      <div className="w-12 flex justify-end">
+        {!isHoje && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-xs px-2"
+            onClick={() => {
+              const params = new URLSearchParams()
+              params.set('mes', String(mesHoje))
+              router.push(`?${params.toString()}`)
+            }}
+          >
+            Hoje
+          </Button>
+        )}
+      </div>
+
       <Button variant="outline" size="icon" onClick={() => navegar(-1)}>
         <ChevronLeft className="h-4 w-4" />
       </Button>
@@ -44,20 +62,6 @@ export function MonthSelector({ mesAtual }: MonthSelectorProps) {
         <ChevronRight className="h-4 w-4" />
       </Button>
 
-      {!isHoje && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="text-xs"
-          onClick={() => {
-            const params = new URLSearchParams()
-            params.set('mes', String(mesHoje))
-            router.push(`?${params.toString()}`)
-          }}
-        >
-          Hoje
-        </Button>
-      )}
     </div>
   )
 }
