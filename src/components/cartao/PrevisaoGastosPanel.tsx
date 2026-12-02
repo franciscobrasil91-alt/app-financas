@@ -81,7 +81,7 @@ export function PrevisaoGastosPanel({ previsoes, cartoes, categorias, mesRef }: 
 
   function excluirRecorrente(p: PrevisaoLinha) {
     if (!p.recorrente_id) return
-    if (!confirm(`Remover a previsão mensal de ${p.categoria_nome} (${p.cartao_nome})? Vale para todos os meses.`)) return
+    if (!confirm(`Remover a previsão mensal de ${p.categoria_nome} (${p.cartao_nome})? Ela some de todos os meses. Valores ajustados para um mês específico continuam.`)) return
     startTransition(async () => {
       const r = await deletarPrevisao(p.recorrente_id!)
       if (r.error) toast.error(r.error)
@@ -198,10 +198,10 @@ export function PrevisaoGastosPanel({ previsoes, cartoes, categorias, mesRef }: 
             {!editId && (
               <div className="grid grid-cols-2 gap-2">
                 <Button type="button" size="sm" variant={modo === 'recorrente' ? 'default' : 'outline'} onClick={() => setModo('recorrente')}>
-                  Todos os meses
+                  Todo mês (ex.: gasolina)
                 </Button>
                 <Button type="button" size="sm" variant={modo === 'mes' ? 'default' : 'outline'} onClick={() => setModo('mes')}>
-                  Só um mês
+                  Só um mês (ex.: viagem)
                 </Button>
               </div>
             )}
