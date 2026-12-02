@@ -2,6 +2,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { calcPrevisoes } from '@/lib/previsao'
+import { garantirAbertura, recalcularSaldoAtual } from '@/lib/reservas-db'
 
 export interface FaturaCartao {
   cartao_id: string
@@ -309,11 +310,14 @@ export async function criarAporteAplicacao(payload: {
 
   const { data: ap } = await supabase
     .from('aplicacoes')
-    .select('id, nome, saldo_atual')
+    .select('id, nome, saldo_atual, data_inicio')
     .eq('id', payload.aplicacao_id)
     .eq('user_id', user.id)
     .single()
   if (!ap) return { error: 'Aplicação não encontrada' }
+
+  // Aplicação antiga sem extrato: registra o saldo atual como saldo inicial antes do aporte
+  await garantirAbertura(supabase, user.id, ap as any)
 
   const { data: novo, error } = await supabase
     .from('gastos_avista')
@@ -329,14 +333,28 @@ export async function criarAporteAplicacao(payload: {
     .single()
   if (error || !novo) return { error: error?.message ?? 'Erro ao registrar' }
 
-  const { error: e2 } = await supabase
-    .from('aplicacoes')
-    .update({ saldo_atual: Number(ap.saldo_atual ?? 0) + payload.valor })
-    .eq('id', ap.id)
-    .eq('user_id', user.id)
-  if (e2) {
-    await supabase.from('gastos_avista').delete().eq('id', novo.id).eq('user_id', user.id)
-    return { error: e2.message }
+  // Registra no extrato da aplicação; o saldo da aplicação é recalculado a partir dele
+  const { error: eMov } = await supabase.from('aplicacao_movimentos').insert({
+    user_id: user.id,
+    aplicacao_id: ap.id,
+    tipo: 'aporte',
+    data: payload.data_gasto,
+    valor: payload.valor,
+    observacao: 'Lançado no Controle Mensal',
+    gasto_id: novo.id,
+  })
+  const recalculado = !eMov && (await recalcularSaldoAtual(supabase, user.id, ap.id))
+  if (!recalculado) {
+    // Sem extrato disponível: soma direto no saldo da aplicação
+    const { error: e2 } = await supabase
+      .from('aplicacoes')
+      .update({ saldo_atual: Number(ap.saldo_atual ?? 0) + payload.valor })
+      .eq('id', ap.id)
+      .eq('user_id', user.id)
+    if (e2) {
+      await supabase.from('gastos_avista').delete().eq('id', novo.id).eq('user_id', user.id)
+      return { error: e2.message }
+    }
   }
 
   revalidatePath('/checklist')
@@ -559,18 +577,22 @@ export async function deletarGastoAvista(id: string) {
 
   const aplicacaoId = (gasto as any)?.aplicacao_id as string | null | undefined
   if (aplicacaoId) {
-    const { data: ap } = await supabase
-      .from('aplicacoes')
-      .select('saldo_atual')
-      .eq('id', aplicacaoId)
-      .eq('user_id', user.id)
-      .maybeSingle()
-    if (ap) {
-      await supabase
+    // O movimento do extrato some junto (cascade); recalcula o saldo a partir do que sobrou
+    const recalculado = await recalcularSaldoAtual(supabase, user.id, aplicacaoId)
+    if (!recalculado) {
+      const { data: ap } = await supabase
         .from('aplicacoes')
-        .update({ saldo_atual: Math.max(0, Number(ap.saldo_atual ?? 0) - Number(gasto!.valor)) })
+        .select('saldo_atual')
         .eq('id', aplicacaoId)
         .eq('user_id', user.id)
+        .maybeSingle()
+      if (ap) {
+        await supabase
+          .from('aplicacoes')
+          .update({ saldo_atual: Math.max(0, Number(ap.saldo_atual ?? 0) - Number(gasto!.valor)) })
+          .eq('id', aplicacaoId)
+          .eq('user_id', user.id)
+      }
     }
     revalidatePath('/reservas')
     revalidatePath('/dashboard')

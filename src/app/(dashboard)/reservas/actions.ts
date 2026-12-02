@@ -1,6 +1,7 @@
 'use server'
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { garantirAbertura, recalcularSaldoAtual, hojeSaoPaulo } from '@/lib/reservas-db'
 
 export async function getAplicacoes() {
   const supabase = createClient()
@@ -82,6 +83,13 @@ export async function atualizarAplicacao(id: string, formData: {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Não autenticado' }
 
+  const { data: antes } = await supabase
+    .from('aplicacoes')
+    .select('id, saldo_atual, data_inicio')
+    .eq('id', id)
+    .eq('user_id', user.id)
+    .maybeSingle()
+
   const { error } = await supabase
     .from('aplicacoes')
     .update({
@@ -97,6 +105,20 @@ export async function atualizarAplicacao(id: string, formData: {
     .eq('user_id', user.id)
 
   if (error) return { error: error.message }
+
+  // Mudou o saldo na edição → vira um "valor atual informado" no extrato (mantém a taxa real e o líquido coerentes)
+  if (antes && Number(antes.saldo_atual ?? 0) !== Number(formData.saldo_atual)) {
+    await garantirAbertura(supabase, user.id, { ...(antes as any), saldo_atual: antes.saldo_atual })
+    const { error: eMov } = await supabase.from('aplicacao_movimentos').insert({
+      user_id: user.id,
+      aplicacao_id: id,
+      tipo: 'saldo',
+      data: hojeSaoPaulo(),
+      valor: formData.saldo_atual,
+      observacao: 'Ajustado na edição da aplicação',
+    })
+    if (!eMov) await recalcularSaldoAtual(supabase, user.id, id)
+  }
 
   const valoresRows = Object.entries(formData.valores).map(([mesRef, valor]) => ({
     aplicacao_id: id,

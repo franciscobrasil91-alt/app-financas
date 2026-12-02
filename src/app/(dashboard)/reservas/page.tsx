@@ -1,5 +1,8 @@
-import { PiggyBank, Pencil } from 'lucide-react'
+import Link from 'next/link'
+import { PiggyBank, Pencil, ReceiptText } from 'lucide-react'
 import { getAplicacoes, deletarAplicacao } from './actions'
+import { getMovimentosPorAplicacao } from './extrato-actions'
+import { liquidoSeSacar, taxaEstimada } from '@/lib/reservas'
 import { AplicacaoForm } from '@/components/reservas/AplicacaoForm'
 import { ProjecaoReservaChart } from '@/components/reservas/ProjecaoReservaChart'
 import { Badge } from '@/components/ui/badge'
@@ -15,7 +18,7 @@ const TIPOS_LABEL: Record<string, string> = {
 }
 
 export default async function ReservasPage() {
-  const aplicacoes = await getAplicacoes()
+  const [aplicacoes, movsPorAplic] = await Promise.all([getAplicacoes(), getMovimentosPorAplicacao()])
   const mesAtual = dateToMesRef(new Date())
 
   const totalSaldo = aplicacoes.reduce((s: number, a: any) => s + Number(a.saldo_atual), 0)
@@ -56,6 +59,9 @@ export default async function ReservasPage() {
         <div className="space-y-3">
           {(aplicacoes as any[]).map((a) => {
             const aportesMes = a.valores?.find((v: any) => v.mes_referencia === mesAtual)?.valor ?? 0
+            const movs = movsPorAplic[a.id] ?? []
+            const liq = movs.length ? liquidoSeSacar(movs, Number(a.saldo_atual), a.tributacao) : null
+            const taxa = taxaEstimada(movs)
 
             return (
               <div
@@ -75,8 +81,13 @@ export default async function ReservasPage() {
                     <span className="text-orange-600 font-semibold">
                       {formatCurrency(a.saldo_atual)} atual
                     </span>
+                    {liq && liq.rendimento > 0 && a.tributacao !== 'isento' && (
+                      <span className="text-emerald-600">
+                        {formatCurrency(liq.liquido)} líquido se sacar
+                      </span>
+                    )}
                     <span className="text-muted-foreground">
-                      {a.taxa_anual}% a.a.
+                      {taxa ? `${taxa.taxa.toFixed(2).replace('.', ',')}% a.a. real` : `${a.taxa_anual}% a.a.`}
                     </span>
                     {aportesMes > 0 && (
                       <span className="text-muted-foreground">
@@ -86,7 +97,13 @@ export default async function ReservasPage() {
                   </div>
                 </div>
 
-                <div className="flex gap-1 shrink-0">
+                <div className="flex gap-1 shrink-0 items-center">
+                  <Link
+                    href={`/reservas/${a.id}`}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium text-orange-700 bg-orange-50 hover:bg-orange-100 transition-colors"
+                  >
+                    <ReceiptText className="h-3.5 w-3.5" /> Extrato
+                  </Link>
                   <AplicacaoForm
                     aplicacao={a}
                     trigger={
@@ -109,7 +126,12 @@ export default async function ReservasPage() {
 
       {/* Gráfico de projeção */}
       {aplicacoes.length > 0 && (
-        <ProjecaoReservaChart aplicacoes={aplicacoes as any} />
+        <ProjecaoReservaChart
+          aplicacoes={(aplicacoes as any[]).map((a) => {
+            const t = taxaEstimada(movsPorAplic[a.id] ?? [])
+            return t ? { ...a, taxa_anual: t.taxa } : a
+          }) as any}
+        />
       )}
     </div>
   )
