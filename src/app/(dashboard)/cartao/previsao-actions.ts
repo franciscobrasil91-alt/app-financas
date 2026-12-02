@@ -66,3 +66,50 @@ export async function deletarPrevisao(id: string) {
   revalidar()
   return { success: true }
 }
+
+// ─── Previsão pontual (só para um mês) ───────────────────────────────────────
+
+export async function salvarPrevisaoMes(payload: {
+  cartao_id: string
+  categoria_id: string
+  mes_referencia: number
+  valor: number
+}) {
+  const supabase = createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Não autenticado' }
+  if (!(payload.valor >= 0)) return { error: 'Informe um valor válido' }
+
+  const { error } = await supabase
+    .from('previsoes_gasto_cartao_mes')
+    .upsert(
+      {
+        user_id: user.id,
+        cartao_id: payload.cartao_id,
+        categoria_id: payload.categoria_id,
+        mes_referencia: payload.mes_referencia,
+        valor: payload.valor,
+      },
+      { onConflict: 'user_id,cartao_id,categoria_id,mes_referencia' }
+    )
+  if (error) return { error: error.message }
+
+  revalidar()
+  return { success: true }
+}
+
+export async function deletarPrevisaoMes(id: string) {
+  const supabase = createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Não autenticado' }
+
+  const { error } = await supabase
+    .from('previsoes_gasto_cartao_mes')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', user.id)
+  if (error) return { error: error.message }
+
+  revalidar()
+  return { success: true }
+}
