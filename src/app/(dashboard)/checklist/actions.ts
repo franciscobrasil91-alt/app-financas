@@ -81,9 +81,15 @@ export async function getChecklistData(mesRef: number): Promise<ChecklistData> {
     }
   }
   // Previsão de gastos recorrentes: soma só o que ainda não foi gasto
+  // Se a fatura já teve pagamento registrado, a previsão deixa de valer: só conta o que foi lançado
+  const cartoesPagos = new Set<string>(
+    (checkRaw ?? [])
+      .filter((c: any) => c.tipo === 'cartao' && (c.concluido || Number(c.valor_pago ?? 0) > 0))
+      .map((c: any) => c.referencia_id)
+  )
   const previsoesMes = (await calcPrevisoes(supabase, user.id, [mesRef]))[mesRef] ?? []
   for (const p of previsoesMes) {
-    if (p.restante <= 0) continue
+    if (p.restante <= 0 || cartoesPagos.has(p.cartao_id)) continue
     const atual = cartaoMap.get(p.cartao_id)
     if (atual) {
       atual.total += p.restante
@@ -113,6 +119,12 @@ export async function getChecklistData(mesRef: number): Promise<ChecklistData> {
     const key = `${c.tipo}:${c.referencia_id}`
     concluidos[key] = c.concluido
     if ((c as any).valor_pago != null) valoresPagos[key] = Number((c as any).valor_pago)
+  }
+
+  // Fatura paga parcialmente cujo valor pago já cobre o total → conta como paga
+  for (const f of faturas) {
+    const key = `cartao:${f.cartao_id}`
+    if (!concluidos[key] && (valoresPagos[key] ?? 0) >= f.total - 0.005) concluidos[key] = true
   }
 
   return { faturas, despesas, receitas, concluidos, valoresPagos }
