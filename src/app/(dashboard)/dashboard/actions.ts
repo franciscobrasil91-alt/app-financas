@@ -86,9 +86,7 @@ export async function getDashboardData(mesRef: number) {
     cartaoMap.set(l.cartao_id, (cartaoMap.get(l.cartao_id) ?? 0) + Number(l.valor_parcela))
   }
   // Previsão de gastos recorrentes: soma só o restante ainda não gasto
-  // (ignora cartões cuja fatura já teve pagamento registrado no Controle Mensal)
   for (const [cartaoId, restante] of Array.from(restantePorCartao(previsoesPorMes[mesRef] ?? []).entries())) {
-    if (concluidos.has(`cartao:${cartaoId}`) || valoresPagos.has(`cartao:${cartaoId}`)) continue
     if (restante > 0) cartaoMap.set(cartaoId, (cartaoMap.get(cartaoId) ?? 0) + restante)
   }
   const totalCartao = Array.from(cartaoMap.values()).reduce((s, v) => s + v, 0)

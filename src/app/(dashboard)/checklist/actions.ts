@@ -81,15 +81,9 @@ export async function getChecklistData(mesRef: number): Promise<ChecklistData> {
     }
   }
   // Previsão de gastos recorrentes: soma só o que ainda não foi gasto
-  // Se a fatura já teve pagamento registrado, a previsão deixa de valer: só conta o que foi lançado
-  const cartoesPagos = new Set<string>(
-    (checkRaw ?? [])
-      .filter((c: any) => c.tipo === 'cartao' && (c.concluido || Number(c.valor_pago ?? 0) > 0))
-      .map((c: any) => c.referencia_id)
-  )
   const previsoesMes = (await calcPrevisoes(supabase, user.id, [mesRef]))[mesRef] ?? []
   for (const p of previsoesMes) {
-    if (p.restante <= 0 || cartoesPagos.has(p.cartao_id)) continue
+    if (p.restante <= 0) continue
     const atual = cartaoMap.get(p.cartao_id)
     if (atual) {
       atual.total += p.restante
