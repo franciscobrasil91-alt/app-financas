@@ -1,11 +1,13 @@
 'use server'
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { calcPrevisoes } from '@/lib/previsao'
 
 export interface FaturaCartao {
   cartao_id: string
   nome: string
   total: number
+  previsto?: number // parte do total que ainda é previsão (não realizada)
 }
 
 export interface ItemDespesa {
@@ -76,6 +78,18 @@ export async function getChecklistData(mesRef: number): Promise<ChecklistData> {
       atual.total += Number(l.valor_parcela)
     } else {
       cartaoMap.set(cartao.id, { cartao_id: cartao.id, nome: cartao.nome, total: Number(l.valor_parcela) })
+    }
+  }
+  // Previsão de gastos recorrentes: soma só o que ainda não foi gasto
+  const previsoesMes = (await calcPrevisoes(supabase, user.id, [mesRef]))[mesRef] ?? []
+  for (const p of previsoesMes) {
+    if (p.restante <= 0) continue
+    const atual = cartaoMap.get(p.cartao_id)
+    if (atual) {
+      atual.total += p.restante
+      atual.previsto = (atual.previsto ?? 0) + p.restante
+    } else {
+      cartaoMap.set(p.cartao_id, { cartao_id: p.cartao_id, nome: p.cartao_nome, total: p.restante, previsto: p.restante })
     }
   }
   const faturas = Array.from(cartaoMap.values()).filter((f) => f.total > 0)

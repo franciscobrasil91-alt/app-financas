@@ -5,6 +5,8 @@ import { LancamentoLoteDialog } from '@/components/cartao/LancamentoLoteDialog'
 import { ExportarFaturasDialog } from '@/components/cartao/ExportarFaturasDialog'
 import { CartaoResumoFiltro } from '@/components/cartao/CartaoResumoFiltro'
 import { MonthSelector } from '@/components/dashboard/MonthSelector'
+import { PrevisaoGastosPanel } from '@/components/cartao/PrevisaoGastosPanel'
+import { getPrevisoesMes } from './previsao-actions'
 import { CreditCard } from 'lucide-react'
 
 interface PageProps {
@@ -16,10 +18,11 @@ export default async function CartaoPage({ searchParams }: PageProps) {
     ? parseInt(searchParams.mes)
     : mesRefPadrao()
 
-  const [lancamentos, cartoes, categorias] = await Promise.all([
+  const [lancamentos, cartoes, categorias, previsoes] = await Promise.all([
     getLancamentos(mesRef, searchParams.cartao),
     getCartoes(),
     getCategorias('despesa'),
+    getPrevisoesMes(mesRef),
   ])
 
   const totalMes = lancamentos.reduce((s: number, l: any) => s + Number(l.valor_parcela), 0)
@@ -75,6 +78,16 @@ export default async function CartaoPage({ searchParams }: PageProps) {
             Acesse <strong>Cadastros → Cartões</strong> para adicionar seu primeiro cartão.
           </p>
         </div>
+      )}
+
+      {/* Previsão de gastos recorrentes (combustível, supermercado...) */}
+      {cartoes.length > 0 && (
+        <PrevisaoGastosPanel
+          previsoes={previsoes}
+          cartoes={cartoes as any}
+          categorias={categorias as any}
+          mesRef={mesRef}
+        />
       )}
 
       {/* Resumo por cartão + tabela com filtro */}

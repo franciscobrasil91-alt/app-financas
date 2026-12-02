@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { addMonthsToRef, mesReferenciaLabelCurto } from '@/lib/utils'
 import type { DashboardSummary, ProjecaoMes } from '@/lib/types'
+import { calcPrevisoes, restantePorCartao, totalRestante } from '@/lib/previsao'
 
 export async function getDashboardData(mesRef: number) {
   const supabase = createClient()
@@ -18,6 +19,7 @@ export async function getDashboardData(mesRef: number) {
     { data: saldoBancario },
     { data: saldoHojeRow },
     { data: checklistRaw },
+    previsoesPorMes,
   ] = await Promise.all([
     supabase
       .from('receitas_valores')
@@ -61,6 +63,7 @@ export async function getDashboardData(mesRef: number) {
       .select('tipo, referencia_id, concluido, valor_pago')
       .eq('user_id', user.id)
       .eq('mes_referencia', mesRef),
+    calcPrevisoes(supabase, user.id, [mesRef]),
   ])
 
   // Conjunto de itens concluídos + mapa de valores parcialmente pagos
@@ -81,6 +84,10 @@ export async function getDashboardData(mesRef: number) {
   const cartaoMap = new Map<string, number>()
   for (const l of lancamentosCartao ?? []) {
     cartaoMap.set(l.cartao_id, (cartaoMap.get(l.cartao_id) ?? 0) + Number(l.valor_parcela))
+  }
+  // Previsão de gastos recorrentes: soma só o restante ainda não gasto
+  for (const [cartaoId, restante] of Array.from(restantePorCartao(previsoesPorMes[mesRef] ?? []).entries())) {
+    if (restante > 0) cartaoMap.set(cartaoId, (cartaoMap.get(cartaoId) ?? 0) + restante)
   }
   const totalCartao = Array.from(cartaoMap.values()).reduce((s, v) => s + v, 0)
 
@@ -129,6 +136,7 @@ export async function getProjecao(mesInicio: number): Promise<ProjecaoMes[]> {
   if (!user) return []
 
   const meses = Array.from({ length: 6 }, (_, i) => addMonthsToRef(mesInicio, i))
+  const previsoesPorMes = await calcPrevisoes(supabase, user.id, meses)
 
   // Todos os 6 meses em paralelo — de ~6×latência para ~1×latência
   const resultados = await Promise.all(
@@ -144,6 +152,7 @@ export async function getProjecao(mesInicio: number): Promise<ProjecaoMes[]> {
       const saidas =
         (dv ?? []).reduce((s, d) => s + Number(d.valor), 0) +
         (lc ?? []).reduce((s, l) => s + Number(l.valor_parcela), 0) +
+        totalRestante(previsoesPorMes[mes] ?? []) +
         (av ?? []).reduce((s, a) => s + Number(a.valor), 0)
 
       return {

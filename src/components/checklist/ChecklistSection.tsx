@@ -576,7 +576,7 @@ export function ChecklistPanel({
               <CheckItem
                 key={f.cartao_id}
                 itemKey={`cartao:${f.cartao_id}`}
-                label={`Fatura ${f.nome}`}
+                label={f.previsto && f.previsto > 0 ? `Fatura ${f.nome} (inclui ${formatCurrency(f.previsto)} previstos)` : `Fatura ${f.nome}`}
                 valor={f.total}
                 valorPago={valoresPagosLocal[`cartao:${f.cartao_id}`]}
                 concluido={!!estados[`cartao:${f.cartao_id}`]}

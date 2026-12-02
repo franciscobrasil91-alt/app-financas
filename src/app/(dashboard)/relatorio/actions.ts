@@ -4,6 +4,7 @@ import {
   addMonthsToRef, dateToMesRef, gerarGradeMeses,
   mesReferenciaLabel, mesReferenciaLabelCurto,
 } from '@/lib/utils'
+import { calcPrevisoes, totalRestante } from '@/lib/previsao'
 
 function fmt(value: number) {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value)
@@ -38,6 +39,7 @@ export async function gerarRelatorio(): Promise<{ texto?: string; error?: string
     { data: dvAll },
     { data: lcAll },
     { data: avAll },
+    previsoesPorMes,
   ] = await Promise.all([
     supabase.from('receitas').select('*, receitas_valores(*), conta:contas_bancarias(nome)').eq('user_id', user.id).eq('ativa', true).order('descricao'),
     supabase.from('despesas').select('*, despesas_valores(*), categoria:categorias(nome), conta:contas_bancarias(nome)').eq('user_id', user.id).eq('ativa', true).order('descricao'),
@@ -47,6 +49,7 @@ export async function gerarRelatorio(): Promise<{ texto?: string; error?: string
     supabase.from('despesas_valores').select('despesa_id, mes_referencia, valor').eq('user_id', user.id).in('mes_referencia', meses12),
     supabase.from('lancamentos_cartao').select('mes_referencia, valor_parcela').eq('user_id', user.id).in('mes_referencia', meses12),
     supabase.from('aportes_valores').select('aplicacao_id, mes_referencia, valor').eq('user_id', user.id).in('mes_referencia', meses12),
+    calcPrevisoes(supabase, user.id, meses12),
   ])
 
   const receitas    = receitasRaw    ?? []
@@ -79,6 +82,7 @@ export async function gerarRelatorio(): Promise<{ texto?: string; error?: string
     const recMes = (rvAll ?? []).filter((r) => r.mes_referencia === mes).reduce((s, r) => s + Number(r.valor), 0)
     const despMes = (dvAll ?? []).filter((d) => d.mes_referencia === mes).reduce((s, d) => s + Number(d.valor), 0)
     const cartMes = (lcAll ?? []).filter((l) => l.mes_referencia === mes).reduce((s, l) => s + Number(l.valor_parcela), 0)
+      + totalRestante(previsoesPorMes[mes] ?? [])
     const saldo = recMes - despMes - cartMes
     const saldoStr = (saldo >= 0 ? '+' : '') + fmt(saldo)
     push(`| ${mesReferenciaLabelCurto(mes).padEnd(12)} | ${fmt(recMes).padStart(14)} | ${fmt(despMes).padStart(14)} | ${fmt(cartMes).padStart(14)} | ${saldoStr.padStart(14)} |`)
