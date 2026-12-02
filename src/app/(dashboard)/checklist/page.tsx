@@ -3,6 +3,7 @@ import { getChecklistData, getSaldoInicial, getGastosAvista } from './actions'
 import { ChecklistPanel } from '@/components/checklist/ChecklistSection'
 import { GastosAvistaPanel } from '@/components/checklist/GastosAvistaPanel'
 import { MonthSelector } from '@/components/dashboard/MonthSelector'
+import { getAplicacoes } from '../reservas/actions'
 import { LayoutGrid } from 'lucide-react'
 
 interface PageProps {
@@ -14,11 +15,15 @@ export default async function ChecklistPage({ searchParams }: PageProps) {
     ? parseInt(searchParams.mes)
     : mesRefPadrao()
 
-  const [data, saldoInicial, gastos] = await Promise.all([
+  const [data, saldoInicial, gastos, aplicacoesRaw] = await Promise.all([
     getChecklistData(mesRef),
     getSaldoInicial(mesRef),
     getGastosAvista(mesRef),
+    getAplicacoes(),
   ])
+  const aplicacoes = (aplicacoesRaw as any[])
+    .filter((a) => a.ativa)
+    .map((a) => ({ id: a.id as string, nome: a.nome as string }))
 
   // Calcula o que já entrou e saiu: item concluído = valor cheio; parcialmente pago = valor_pago
   const receitasRecebidas = data.receitas.reduce((s, r) => {
@@ -63,6 +68,7 @@ export default async function ChecklistPage({ searchParams }: PageProps) {
         mesRef={mesRef}
         saldoInicialDb={saldoInicial}
         gastosIniciais={gastos}
+        aplicacoes={aplicacoes}
         receitasRecebidas={receitasRecebidas}
         saidasPagas={saidasPagas}
       />

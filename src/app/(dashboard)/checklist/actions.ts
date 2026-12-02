@@ -243,6 +243,7 @@ export interface GastoAvista {
   data_gasto: string
   categoria_id: string | null
   categoria?: { nome: string; cor: string | null } | null
+  aplicacao_id?: string | null // preenchido = aporte em aplicação (vai para Reservas)
 }
 
 export async function getGastosAvista(mesRef: number): Promise<GastoAvista[]> {
@@ -252,7 +253,7 @@ export async function getGastosAvista(mesRef: number): Promise<GastoAvista[]> {
 
   const { data } = await supabase
     .from('gastos_avista')
-    .select('id, descricao, valor, data_gasto, categoria_id, categoria:categorias(nome, cor)')
+    .select('id, descricao, valor, data_gasto, categoria_id, aplicacao_id, categoria:categorias(nome, cor)')
     .eq('user_id', user.id)
     .eq('mes_referencia', mesRef)
     .order('data_gasto', { ascending: false })
@@ -265,6 +266,7 @@ export async function getGastosAvista(mesRef: number): Promise<GastoAvista[]> {
     data_gasto: g.data_gasto,
     categoria_id: g.categoria_id,
     categoria: g.categoria ?? null,
+    aplicacao_id: g.aplicacao_id ?? null,
   }))
 }
 
@@ -279,18 +281,68 @@ export async function criarGastoAvista(payload: {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Não autenticado' }
 
-  const { error } = await supabase.from('gastos_avista').insert({
+  const { data: novo, error } = await supabase.from('gastos_avista').insert({
     user_id: user.id,
     mes_referencia: payload.mesRef,
     descricao: payload.descricao,
     valor: payload.valor,
     data_gasto: payload.data_gasto,
     categoria_id: payload.categoria_id ?? null,
-  })
+  }).select('id').single()
 
   if (error) return { error: error.message }
   revalidatePath('/checklist')
-  return { success: true }
+  return { success: true, id: novo?.id as string | undefined }
+}
+
+// Aporte em aplicação: sai do caixa do mês e soma no saldo da aplicação (Reservas)
+export async function criarAporteAplicacao(payload: {
+  mesRef: number
+  aplicacao_id: string
+  valor: number
+  data_gasto: string
+}) {
+  const supabase = createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Não autenticado' }
+  if (!(payload.valor > 0)) return { error: 'Informe um valor maior que zero' }
+
+  const { data: ap } = await supabase
+    .from('aplicacoes')
+    .select('id, nome, saldo_atual')
+    .eq('id', payload.aplicacao_id)
+    .eq('user_id', user.id)
+    .single()
+  if (!ap) return { error: 'Aplicação não encontrada' }
+
+  const { data: novo, error } = await supabase
+    .from('gastos_avista')
+    .insert({
+      user_id: user.id,
+      mes_referencia: payload.mesRef,
+      descricao: `Aplicação: ${ap.nome}`,
+      valor: payload.valor,
+      data_gasto: payload.data_gasto,
+      aplicacao_id: ap.id,
+    } as any)
+    .select('id')
+    .single()
+  if (error || !novo) return { error: error?.message ?? 'Erro ao registrar' }
+
+  const { error: e2 } = await supabase
+    .from('aplicacoes')
+    .update({ saldo_atual: Number(ap.saldo_atual ?? 0) + payload.valor })
+    .eq('id', ap.id)
+    .eq('user_id', user.id)
+  if (e2) {
+    await supabase.from('gastos_avista').delete().eq('id', novo.id).eq('user_id', user.id)
+    return { error: e2.message }
+  }
+
+  revalidatePath('/checklist')
+  revalidatePath('/reservas')
+  revalidatePath('/dashboard')
+  return { success: true, id: novo.id as string, nome: ap.nome as string }
 }
 
 // ─── Criação de item pontual direto no checklist ─────────────────────────────
@@ -489,6 +541,14 @@ export async function deletarGastoAvista(id: string) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Não autenticado' }
 
+  // Se era um aporte em aplicação, desfaz o valor no saldo da aplicação
+  const { data: gasto } = await supabase
+    .from('gastos_avista')
+    .select('valor, aplicacao_id')
+    .eq('id', id)
+    .eq('user_id', user.id)
+    .maybeSingle()
+
   const { error } = await supabase
     .from('gastos_avista')
     .delete()
@@ -496,6 +556,26 @@ export async function deletarGastoAvista(id: string) {
     .eq('user_id', user.id)
 
   if (error) return { error: error.message }
+
+  const aplicacaoId = (gasto as any)?.aplicacao_id as string | null | undefined
+  if (aplicacaoId) {
+    const { data: ap } = await supabase
+      .from('aplicacoes')
+      .select('saldo_atual')
+      .eq('id', aplicacaoId)
+      .eq('user_id', user.id)
+      .maybeSingle()
+    if (ap) {
+      await supabase
+        .from('aplicacoes')
+        .update({ saldo_atual: Math.max(0, Number(ap.saldo_atual ?? 0) - Number(gasto!.valor)) })
+        .eq('id', aplicacaoId)
+        .eq('user_id', user.id)
+    }
+    revalidatePath('/reservas')
+    revalidatePath('/dashboard')
+  }
+
   revalidatePath('/checklist')
   return { success: true }
 }

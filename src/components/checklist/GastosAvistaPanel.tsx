@@ -5,11 +5,13 @@ import { toast } from 'sonner'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn, formatCurrency } from '@/lib/utils'
 import {
   salvarSaldoInicial,
   salvarSaldoHoje,
   criarGastoAvista,
+  criarAporteAplicacao,
   deletarGastoAvista,
 } from '@/app/(dashboard)/checklist/actions'
 import type { GastoAvista } from '@/app/(dashboard)/checklist/actions'
@@ -18,6 +20,7 @@ interface GastosAvistaPanelProps {
   mesRef: number
   saldoInicialDb: number | null
   gastosIniciais: GastoAvista[]
+  aplicacoes?: { id: string; nome: string }[]
   receitasRecebidas: number
   saidasPagas: number
 }
@@ -30,6 +33,7 @@ export function GastosAvistaPanel({
   mesRef,
   saldoInicialDb,
   gastosIniciais,
+  aplicacoes = [],
   receitasRecebidas,
   saidasPagas,
 }: GastosAvistaPanelProps) {
@@ -82,6 +86,8 @@ export function GastosAvistaPanel({
 
   // ── Gastos avulsos ──
   const [gastos, setGastos] = useState<GastoAvista[]>(gastosIniciais)
+  const [tipoLanc, setTipoLanc] = useState<'gasto' | 'aplicacao'>('gasto')
+  const [aplicacaoId, setAplicacaoId] = useState('')
   const [novoDesc, setNovoDesc] = useState('')
   const [novoValor, setNovoValor] = useState('')
   const [novaData, setNovaData] = useState(new Date().toISOString().split('T')[0])
@@ -91,28 +97,29 @@ export function GastosAvistaPanel({
 
   async function handleAdicionarGasto(e: React.FormEvent) {
     e.preventDefault()
-    if (!novoDesc.trim() || !novoValor) return
+    const ehAporte = tipoLanc === 'aplicacao'
+    if (!novoValor || (ehAporte ? !aplicacaoId : !novoDesc.trim())) return
     setAdicionando(true)
-    const res = await criarGastoAvista({
-      mesRef,
-      descricao: novoDesc.trim(),
-      valor: parseMoeda(novoValor),
-      data_gasto: novaData,
-    })
+    const valorNum = parseMoeda(novoValor)
+    const res: any = ehAporte
+      ? await criarAporteAplicacao({ mesRef, aplicacao_id: aplicacaoId, valor: valorNum, data_gasto: novaData })
+      : await criarGastoAvista({ mesRef, descricao: novoDesc.trim(), valor: valorNum, data_gasto: novaData })
     setAdicionando(false)
     if (res?.error) {
       toast.error(res.error)
     } else {
-      toast.success('Gasto registrado!')
+      toast.success(ehAporte ? 'Aplicação registrada — saldo da reserva atualizado!' : 'Gasto registrado!')
       setGastos((prev) => [{
-        id: crypto.randomUUID(),
-        descricao: novoDesc.trim(),
-        valor: parseMoeda(novoValor),
+        id: res.id ?? crypto.randomUUID(),
+        descricao: ehAporte ? `Aplicação: ${res.nome}` : novoDesc.trim(),
+        valor: valorNum,
         data_gasto: novaData,
         categoria_id: null,
         categoria: null,
+        aplicacao_id: ehAporte ? aplicacaoId : null,
       }, ...prev])
       setNovoDesc('')
+      setAplicacaoId('')
       setNovoValor('')
       setNovaData(new Date().toISOString().split('T')[0])
       setShowForm(false)
@@ -132,10 +139,11 @@ export function GastosAvistaPanel({
   }
 
   // ── Cálculos ──
-  const totalGastos = gastos.reduce((s, g) => s + g.valor, 0)
+  const totalGastos = gastos.filter((g) => !g.aplicacao_id).reduce((s, g) => s + g.valor, 0)
+  const totalAportes = gastos.filter((g) => !!g.aplicacao_id).reduce((s, g) => s + g.valor, 0)
   const temSaldoInicial = saldoFoiSalvo
   const temSaldoHoje = saldoHoje !== null
-  const saldoEsperado = saldoInicial + receitasRecebidas - saidasPagas - totalGastos
+  const saldoEsperado = saldoInicial + receitasRecebidas - saidasPagas - totalGastos - totalAportes
   const gastosNaoIdentificados = temSaldoInicial && temSaldoHoje
     ? saldoEsperado - saldoHoje!
     : null
@@ -289,6 +297,12 @@ export function GastosAvistaPanel({
                     <span className="tabular-nums">{formatCurrency(totalGastos)}</span>
                   </div>
                 )}
+                {totalAportes > 0 && (
+                  <div className="flex justify-between text-violet-700">
+                    <span>− Aplicações (foram para Reservas)</span>
+                    <span className="tabular-nums">{formatCurrency(totalAportes)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between font-semibold text-slate-700 border-t border-current/20 pt-1 mt-1">
                   <span>Deveria ter em conta</span>
                   <span className="tabular-nums">{formatCurrency(saldoEsperado)}</span>
@@ -335,12 +349,33 @@ export function GastosAvistaPanel({
               onSubmit={handleAdicionarGasto}
               className="rounded-lg border border-violet-200 bg-violet-50/50 p-3 space-y-2"
             >
-              <Input
-                placeholder="Ex: Mercado, Farmácia, Uber..."
-                value={novoDesc}
-                onChange={(e) => setNovoDesc(e.target.value)}
-                autoFocus
-              />
+              <div className="grid grid-cols-2 gap-2">
+                <Button type="button" size="sm" variant={tipoLanc === 'gasto' ? 'default' : 'outline'} onClick={() => setTipoLanc('gasto')}>
+                  Gasto
+                </Button>
+                <Button type="button" size="sm" variant={tipoLanc === 'aplicacao' ? 'default' : 'outline'} onClick={() => setTipoLanc('aplicacao')}>
+                  Aplicação (reserva)
+                </Button>
+              </div>
+              {tipoLanc === 'gasto' ? (
+                <Input
+                  placeholder="Ex: Mercado, Farmácia, Uber..."
+                  value={novoDesc}
+                  onChange={(e) => setNovoDesc(e.target.value)}
+                  autoFocus
+                />
+              ) : aplicacoes.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Você ainda não tem aplicação cadastrada. Cadastre uma em <strong>Reservas</strong> e volte aqui.
+                </p>
+              ) : (
+                <Select value={aplicacaoId} onValueChange={setAplicacaoId}>
+                  <SelectTrigger><SelectValue placeholder="Em qual aplicação você investiu?" /></SelectTrigger>
+                  <SelectContent>
+                    {aplicacoes.map((a) => <SelectItem key={a.id} value={a.id}>{a.nome}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <div className="relative">
                   <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">R$</span>
@@ -363,7 +398,7 @@ export function GastosAvistaPanel({
                 <Button type="button" size="sm" variant="ghost" onClick={() => setShowForm(false)}>
                   Cancelar
                 </Button>
-                <Button type="submit" size="sm" disabled={adicionando || !novoDesc || !novoValor}>
+                <Button type="submit" size="sm" disabled={adicionando || !novoValor || (tipoLanc === 'gasto' ? !novoDesc : !aplicacaoId)}>
                   {adicionando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Lançar'}
                 </Button>
               </div>
@@ -379,10 +414,15 @@ export function GastosAvistaPanel({
                   className="flex items-center gap-3 px-3 py-2.5 rounded-lg border border-border bg-white"
                 >
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm text-foreground truncate">{g.descricao}</p>
+                    <p className="text-sm text-foreground truncate">
+                      {g.descricao}
+                      {g.aplicacao_id && (
+                        <span className="ml-2 text-[10px] uppercase tracking-wide rounded bg-violet-100 text-violet-700 px-1.5 py-0.5">reserva</span>
+                      )}
+                    </p>
                     <p className="text-xs text-muted-foreground">{formatData(g.data_gasto)}</p>
                   </div>
-                  <span className="text-sm font-semibold text-rose-500 tabular-nums shrink-0">
+                  <span className={cn('text-sm font-semibold tabular-nums shrink-0', g.aplicacao_id ? 'text-violet-600' : 'text-rose-500')}>
                     {formatCurrency(g.valor)}
                   </span>
                   <button
