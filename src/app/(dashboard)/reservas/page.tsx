@@ -6,7 +6,8 @@ import { liquidoSeSacar, taxaEstimada } from '@/lib/reservas'
 import { AplicacaoForm } from '@/components/reservas/AplicacaoForm'
 import { ProjecaoReservaChart } from '@/components/reservas/ProjecaoReservaChart'
 import { Badge } from '@/components/ui/badge'
-import { formatCurrency, dateToMesRef } from '@/lib/utils'
+import { formatCurrency, dateToMesRef, gerarGradeMeses } from '@/lib/utils'
+import { AportesPrevistosGrid } from '@/components/reservas/AportesPrevistosGrid'
 import { DeleteButton } from '@/components/shared/DeleteButton'
 
 const TIPOS_LABEL: Record<string, string> = {
@@ -122,6 +123,20 @@ export default async function ReservasPage() {
             )
           })}
         </div>
+      )}
+
+      {/* Aportes previstos (refletem no Controle Mensal) */}
+      {aplicacoes.some((a: any) => a.ativa) && (
+        <AportesPrevistosGrid
+          meses={gerarGradeMeses(mesAtual, 12)}
+          aplicacoes={(aplicacoes as any[])
+            .filter((a) => a.ativa)
+            .map((a) => ({
+              id: a.id as string,
+              nome: a.nome as string,
+              valores: Object.fromEntries((a.valores ?? []).map((v: any) => [v.mes_referencia, Number(v.valor)])),
+            }))}
+        />
       )}
 
       {/* Gráfico de projeção */}

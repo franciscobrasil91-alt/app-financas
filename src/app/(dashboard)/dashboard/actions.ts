@@ -20,6 +20,7 @@ export async function getDashboardData(mesRef: number) {
     { data: saldoHojeRow },
     { data: checklistRaw },
     previsoesPorMes,
+    { data: aportesFeitos },
   ] = await Promise.all([
     supabase
       .from('receitas_valores')
@@ -42,7 +43,7 @@ export async function getDashboardData(mesRef: number) {
       .eq('mes_referencia', mesRef),
     supabase
       .from('aportes_valores')
-      .select('valor, aplicacao:aplicacoes!inner(ativa)')
+      .select('aplicacao_id, valor, aplicacao:aplicacoes!inner(ativa)')
       .eq('user_id', user.id)
       .eq('mes_referencia', mesRef)
       .eq('aplicacoes.ativa', true),
@@ -64,6 +65,12 @@ export async function getDashboardData(mesRef: number) {
       .eq('user_id', user.id)
       .eq('mes_referencia', mesRef),
     calcPrevisoes(supabase, user.id, [mesRef]),
+    supabase
+      .from('gastos_avista')
+      .select('aplicacao_id, valor')
+      .eq('user_id', user.id)
+      .eq('mes_referencia', mesRef)
+      .not('aplicacao_id', 'is', null),
   ])
 
   // Conjunto de itens concluídos + mapa de valores parcialmente pagos
@@ -113,10 +120,19 @@ export async function getDashboardData(mesRef: number) {
       return s + Math.max(0, v - pago)
     }, 0)
 
-  // Saldo Previsto = mesma fórmula do Controle Mensal: saldoAtual + recPendente - (despPendente + fatPendente)
+  // Saldo Previsto = mesma fórmula do Controle Mensal: saldoAtual + recPendente - (despPendente + fatPendente + aportes pendentes)
   // Quando saldo_hoje não foi informado, usa 0 como base (igual ao checklist sem saldo preenchido)
   const saldoHoje = saldoHojeRow?.saldo_hoje != null ? Number(saldoHojeRow.saldo_hoje) : 0
-  const saldoPrevisto = saldoHoje + recPendente - despPendente - fatPendente
+  // Aportes previstos para reservas que ainda não foram feitos neste mês
+  const aporteFeito = new Map<string, number>()
+  for (const g of (aportesFeitos ?? []) as any[]) {
+    aporteFeito.set(g.aplicacao_id, (aporteFeito.get(g.aplicacao_id) ?? 0) + Number(g.valor))
+  }
+  const aportePendente = (aportesValores ?? []).reduce(
+    (s: number, a: any) => s + Math.max(0, Number(a.valor) - (aporteFeito.get(a.aplicacao_id) ?? 0)),
+    0
+  )
+  const saldoPrevisto = saldoHoje + recPendente - despPendente - fatPendente - aportePendente
 
   const summary: DashboardSummary = {
     totalReceitas,

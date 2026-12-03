@@ -1,5 +1,5 @@
 import { mesRefPadrao, mesReferenciaLabel } from '@/lib/utils'
-import { getChecklistData, getSaldoInicial, getGastosAvista } from './actions'
+import { getChecklistData, getSaldoInicial, getGastosAvista, getAportesPrevistosMes } from './actions'
 import { ChecklistPanel } from '@/components/checklist/ChecklistSection'
 import { GastosAvistaPanel } from '@/components/checklist/GastosAvistaPanel'
 import { MonthSelector } from '@/components/dashboard/MonthSelector'
@@ -15,11 +15,12 @@ export default async function ChecklistPage({ searchParams }: PageProps) {
     ? parseInt(searchParams.mes)
     : mesRefPadrao()
 
-  const [data, saldoInicial, gastos, aplicacoesRaw] = await Promise.all([
+  const [data, saldoInicial, gastos, aplicacoesRaw, aportes] = await Promise.all([
     getChecklistData(mesRef),
     getSaldoInicial(mesRef),
     getGastosAvista(mesRef),
     getAplicacoes(),
+    getAportesPrevistosMes(mesRef),
   ])
   const aplicacoes = (aplicacoesRaw as any[])
     .filter((a) => a.ativa)
@@ -81,6 +82,7 @@ export default async function ChecklistPage({ searchParams }: PageProps) {
         receitas={data.receitas}
         concluidos={data.concluidos}
         valoresPagos={data.valoresPagos}
+        aportes={aportes}
         mesRef={mesRef}
       />
     </div>

@@ -21,6 +21,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { AportesPrevistosSection } from './AportesPrevistosSection'
+import type { AportePrevisto } from '@/app/(dashboard)/checklist/actions'
 import type { FaturaCartao, ItemDespesa, ItemReceita } from '@/app/(dashboard)/checklist/actions'
 
 // ─── Schema de edição ───────────────────────────────────────────────────────
@@ -113,6 +115,7 @@ interface ChecklistPanelProps {
   receitas: ItemReceita[]
   concluidos: Record<string, boolean>
   valoresPagos: Record<string, number>
+  aportes?: AportePrevisto[]
   mesRef: number
 }
 
@@ -136,6 +139,7 @@ export function ChecklistPanel({
   receitas,
   concluidos: inicial,
   valoresPagos: iniciaisVP,
+  aportes = [],
   mesRef,
 }: ChecklistPanelProps) {
   const [estados, setEstados] = useState<Record<string, boolean>>(inicial)
@@ -358,7 +362,11 @@ export function ChecklistPanel({
     return s + Math.max(0, f.total - pago)
   }, 0)
 
-  const totalPagarPendente = totalDespPendente + totalFatPendente
+  // Aportes previstos para reservas: o que ainda falta aportar no mês
+  const totalAportesPrevistos = aportes.reduce((s, a) => s + a.previsto, 0)
+  const totalAportesPendente = aportes.reduce((s, a) => s + Math.max(0, a.previsto - a.realizado), 0)
+
+  const totalPagarPendente = totalDespPendente + totalFatPendente + totalAportesPendente
   const saldoProjetado = saldoAtual + totalRecPendente - totalPagarPendente
 
   // Totais gerais (para os headers de seção)
@@ -423,9 +431,9 @@ export function ChecklistPanel({
           <p className="text-base font-bold text-red-600">
             − {formatCurrency(totalPagarPendente)}
           </p>
-          {totalPagarPendente < (totalDespesas + totalCartoes) && (
+          {totalPagarPendente < (totalDespesas + totalCartoes + totalAportesPrevistos) && (
             <p className="text-xs text-muted-foreground mt-0.5">
-              de {formatCurrency(totalDespesas + totalCartoes)}
+              de {formatCurrency(totalDespesas + totalCartoes + totalAportesPrevistos)}
             </p>
           )}
         </div>
@@ -587,6 +595,9 @@ export function ChecklistPanel({
           }
         </div>
       </div>
+
+      {/* ── Aportes previstos (Reservas) ── */}
+      <AportesPrevistosSection aportes={aportes} mesRef={mesRef} />
 
     </div> {/* fim space-y-5 */}
 

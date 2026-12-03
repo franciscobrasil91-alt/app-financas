@@ -601,3 +601,46 @@ export async function deletarGastoAvista(id: string) {
   revalidatePath('/checklist')
   return { success: true }
 }
+
+// ─── Aportes previstos (Reservas) no mês ─────────────────────────────────────
+
+export interface AportePrevisto {
+  aplicacao_id: string
+  nome: string
+  previsto: number
+  realizado: number // já lançado como aporte neste mês
+}
+
+export async function getAportesPrevistosMes(mesRef: number): Promise<AportePrevisto[]> {
+  const supabase = createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return []
+
+  const [{ data: previstos }, { data: feitos }] = await Promise.all([
+    supabase
+      .from('aportes_valores')
+      .select('aplicacao_id, valor, aplicacao:aplicacoes!inner(nome, ativa)')
+      .eq('user_id', user.id)
+      .eq('mes_referencia', mesRef)
+      .eq('aplicacoes.ativa', true)
+      .gt('valor', 0),
+    supabase
+      .from('gastos_avista')
+      .select('aplicacao_id, valor')
+      .eq('user_id', user.id)
+      .eq('mes_referencia', mesRef)
+      .not('aplicacao_id', 'is', null),
+  ])
+
+  const realizado = new Map<string, number>()
+  for (const g of (feitos ?? []) as any[]) {
+    realizado.set(g.aplicacao_id, (realizado.get(g.aplicacao_id) ?? 0) + Number(g.valor))
+  }
+
+  return ((previstos ?? []) as any[]).map((p) => ({
+    aplicacao_id: p.aplicacao_id,
+    nome: p.aplicacao?.nome ?? 'Aplicação',
+    previsto: Number(p.valor),
+    realizado: realizado.get(p.aplicacao_id) ?? 0,
+  }))
+}
