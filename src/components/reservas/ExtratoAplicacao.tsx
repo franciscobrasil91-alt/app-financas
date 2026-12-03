@@ -26,8 +26,7 @@ export function ExtratoAplicacao({ aplicacaoId, movimentos, saldoAtual }: Props)
 
   const [valorAtual, setValorAtual] = useState('')
   const [dataAtual, setDataAtual] = useState(hoje())
-  const [irBanco, setIrBanco] = useState('')
-  const [iofBanco, setIofBanco] = useState('')
+  const [liquidoBanco, setLiquidoBanco] = useState('')
 
   const [tipo, setTipo] = useState<'aporte' | 'resgate'>('aporte')
   const [valorMov, setValorMov] = useState('')
@@ -46,12 +45,17 @@ export function ExtratoAplicacao({ aplicacaoId, movimentos, saldoAtual }: Props)
     e.preventDefault()
     const v = num(valorAtual)
     if (isNaN(v) || v < 0) return toast.error('Informe o valor atual')
-    const temImp = irBanco !== '' || iofBanco !== ''
-    const impostos = temImp ? (num(irBanco || '0') || 0) + (num(iofBanco || '0') || 0) : undefined
+    // O líquido que o banco mostra define os impostos: valor atual − líquido
+    let impostos: number | undefined
+    if (liquidoBanco !== '') {
+      const liq = num(liquidoBanco)
+      if (isNaN(liq) || liq < 0 || liq > v) return toast.error('O valor líquido deve ser menor ou igual ao valor atual')
+      impostos = Math.round((v - liq) * 100) / 100
+    }
     enviar(
       { aplicacao_id: aplicacaoId, tipo: 'saldo', data: dataAtual, valor: v, impostos },
       'Valor atual salvo',
-      () => { setValorAtual(''); setIrBanco(''); setIofBanco('') }
+      () => { setValorAtual(''); setLiquidoBanco('') }
     )
   }
 
@@ -102,11 +106,8 @@ export function ExtratoAplicacao({ aplicacaoId, movimentos, saldoAtual }: Props)
             </div>
           </div>
           <div className="space-y-1">
-            <Label className="text-xs">Impostos no resgate, como aparece no app do banco (opcional)</Label>
-            <div className="grid grid-cols-2 gap-2">
-              <Input inputMode="decimal" placeholder="Imposto de Renda" value={irBanco} onChange={(e) => setIrBanco(e.target.value.replace(/[^\d,\.]/g, ''))} />
-              <Input inputMode="decimal" placeholder="IOF" value={iofBanco} onChange={(e) => setIofBanco(e.target.value.replace(/[^\d,\.]/g, ''))} />
-            </div>
+            <Label className="text-xs">Valor líquido que o banco mostra (opcional)</Label>
+            <Input inputMode="decimal" placeholder="Líquido, já descontados IR e IOF" value={liquidoBanco} onChange={(e) => setLiquidoBanco(e.target.value.replace(/[^\d,\.]/g, ''))} />
             <p className="text-xs text-muted-foreground">Com isso o líquido deixa de ser estimado e passa a usar o cálculo do banco.</p>
           </div>
           <Button type="submit" size="sm" disabled={pending || !valorAtual} className="bg-orange-500 hover:bg-orange-600">

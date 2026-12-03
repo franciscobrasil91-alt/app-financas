@@ -20,6 +20,9 @@ export default async function ExtratoPage({ params }: { params: { id: string } }
   const bruto = Number(a.saldo_atual)
   const liq = liquidoSeSacar(movimentos, bruto, a.tributacao)
   const taxa = taxaEstimada(movimentos)
+  const totalAportado = movimentos.filter((m) => m.tipo === 'aporte').reduce((s, m) => s + m.valor, 0)
+  const totalSacado = movimentos.filter((m) => m.tipo === 'resgate').reduce((s, m) => s + m.valor, 0)
+  const saldoInicial = movimentos.find((m) => m.tipo === 'aporte' && m.observacao === 'Saldo inicial')?.valor ?? 0
   const rendPct = liq.principal > 0 ? (liq.rendimento / liq.principal) * 100 : null
 
   return (
@@ -40,7 +43,7 @@ export default async function ExtratoPage({ params }: { params: { id: string } }
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
         <div className="rounded-lg border bg-white p-4">
           <p className="text-xs text-muted-foreground uppercase tracking-wide">Valor atual (bruto)</p>
           <p className="text-xl font-bold text-orange-600 tabular-nums">{formatCurrency(bruto)}</p>
@@ -80,6 +83,20 @@ export default async function ExtratoPage({ params }: { params: { id: string } }
               <p className="text-xs text-muted-foreground">Informe o valor atual em duas datas (14+ dias de diferença)</p>
             </>
           )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div className="rounded-lg border bg-white p-4">
+          <p className="text-xs text-muted-foreground uppercase tracking-wide">Total aportado</p>
+          <p className="text-xl font-bold text-emerald-600 tabular-nums">{formatCurrency(totalAportado)}</p>
+          {saldoInicial > 0 && (
+            <p className="text-xs text-muted-foreground">inclui {formatCurrency(saldoInicial)} de saldo inicial</p>
+          )}
+        </div>
+        <div className="rounded-lg border bg-white p-4">
+          <p className="text-xs text-muted-foreground uppercase tracking-wide">Total sacado</p>
+          <p className="text-xl font-bold text-rose-500 tabular-nums">{formatCurrency(totalSacado)}</p>
         </div>
       </div>
 
