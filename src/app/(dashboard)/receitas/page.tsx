@@ -108,9 +108,13 @@ export default async function ReceitasPage() {
                     }
                   />
                   <DeleteButton
-                    action={deletarReceita.bind(null, r.id)}
-                    label="Excluir receita"
-                    description={`Deseja excluir a receita "${r.descricao}"?`}
+                    action={deletarReceita.bind(null, r.id, !r.ativa)}
+                    label={r.ativa ? 'Excluir receita' : 'Excluir definitivamente'}
+                    description={
+                      r.ativa
+                        ? `Excluir "${r.descricao}" dos meses futuros? O mês atual e os meses que já passaram continuam com ela, para manter o histórico.`
+                        : `"${r.descricao}" já está inativa. Excluir definitivamente apaga também o histórico dos meses passados.`
+                    }
                   />
                 </div>
               </div>

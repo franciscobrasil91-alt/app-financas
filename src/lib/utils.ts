@@ -48,6 +48,12 @@ export function mesRefToDate(mesRef: number): Date {
   return new Date(year, month, 1)
 }
 
+// Mês atual (YYYYMM) no fuso de São Paulo — não depende do fuso do servidor
+export function mesAtualSP(): number {
+  const [y, m] = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }).split('-')
+  return parseInt(y) * 100 + parseInt(m)
+}
+
 // Mês padrão: a partir do dia 15, já exibe o mês seguinte
 export function mesRefPadrao(): number {
   const hoje = new Date()

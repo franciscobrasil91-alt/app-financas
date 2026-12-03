@@ -155,9 +155,13 @@ export function DespesasList({ despesas, categorias, contas, cartoes }: Props) {
                     }
                   />
                   <DeleteButton
-                    action={deletarDespesa.bind(null, d.id)}
-                    label="Excluir despesa"
-                    description={`Deseja excluir a despesa "${d.descricao}" e todos os seus valores?`}
+                    action={deletarDespesa.bind(null, d.id, !d.ativa)}
+                    label={d.ativa ? 'Excluir despesa' : 'Excluir definitivamente'}
+                    description={
+                      d.ativa
+                        ? `Excluir "${d.descricao}" dos meses futuros? O mês atual e os meses que já passaram continuam com ela, para manter o histórico.`
+                        : `"${d.descricao}" já está inativa. Excluir definitivamente apaga também o histórico dos meses passados.`
+                    }
                   />
                 </div>
               </div>

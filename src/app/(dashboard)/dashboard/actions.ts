@@ -1,7 +1,7 @@
 'use server'
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { addMonthsToRef, mesReferenciaLabelCurto, dateToMesRef, gerarGradeMeses } from '@/lib/utils'
+import { addMonthsToRef, mesReferenciaLabelCurto, dateToMesRef, gerarGradeMeses, mesAtualSP } from '@/lib/utils'
 import type { DashboardSummary, ProjecaoMes, EvolucaoReserva } from '@/lib/types'
 import { taxaEstimada } from '@/lib/reservas'
 import { getMovimentosPorAplicacao } from '../reservas/extrato-actions'
@@ -11,6 +11,9 @@ export async function getDashboardData(mesRef: number) {
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return null
+
+  // Item inativo continua no mês atual e nos passados; só some dos meses futuros
+  const filtroAtiva = mesRef > mesAtualSP() ? [true] : [true, false]
 
   // Tudo em paralelo — busca IDs junto para calcular pendentes via checklist
   const [
@@ -29,14 +32,14 @@ export async function getDashboardData(mesRef: number) {
       .select('receita_id, valor, receita:receitas!inner(ativa)')
       .eq('user_id', user.id)
       .eq('mes_referencia', mesRef)
-      .eq('receitas.ativa', true)
+      .in('receitas.ativa', filtroAtiva)
       .gt('valor', 0),
     supabase
       .from('despesas_valores')
       .select('despesa_id, valor, despesa:despesas!inner(ativa)')
       .eq('user_id', user.id)
       .eq('mes_referencia', mesRef)
-      .eq('despesas.ativa', true)
+      .in('despesas.ativa', filtroAtiva)
       .gt('valor', 0),
     supabase
       .from('lancamentos_cartao')
@@ -155,13 +158,15 @@ export async function getProjecao(mesInicio: number): Promise<ProjecaoMes[]> {
 
   const meses = Array.from({ length: 6 }, (_, i) => addMonthsToRef(mesInicio, i))
   const previsoesPorMes = await calcPrevisoes(supabase, user.id, meses)
+  const mesAgora = mesAtualSP()
+  const filtroAtivaMes = (mes: number) => (mes > mesAgora ? [true] : [true, false])
 
   // Todos os 6 meses em paralelo — de ~6×latência para ~1×latência
   const resultados = await Promise.all(
     meses.map(async (mes) => {
       const [{ data: rv }, { data: dv }, { data: lc }, { data: av }] = await Promise.all([
-        supabase.from('receitas_valores').select('valor').eq('user_id', user.id).eq('mes_referencia', mes),
-        supabase.from('despesas_valores').select('valor').eq('user_id', user.id).eq('mes_referencia', mes),
+        supabase.from('receitas_valores').select('valor, receita:receitas!inner(ativa)').eq('user_id', user.id).eq('mes_referencia', mes).in('receitas.ativa', filtroAtivaMes(mes)),
+        supabase.from('despesas_valores').select('valor, despesa:despesas!inner(ativa)').eq('user_id', user.id).eq('mes_referencia', mes).in('despesas.ativa', filtroAtivaMes(mes)),
         supabase.from('lancamentos_cartao').select('valor_parcela').eq('user_id', user.id).eq('mes_referencia', mes),
         supabase.from('aportes_valores').select('valor').eq('user_id', user.id).eq('mes_referencia', mes),
       ])

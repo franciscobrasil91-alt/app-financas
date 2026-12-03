@@ -1,7 +1,7 @@
 'use server'
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { gerarGradeMeses, dateToMesRef } from '@/lib/utils'
+import { gerarGradeMeses, dateToMesRef, mesAtualSP } from '@/lib/utils'
 
 export async function getDespesas() {
   const supabase = createClient()
@@ -122,14 +122,39 @@ export async function atualizarDespesa(id: string, formData: {
   return { success: true }
 }
 
-export async function deletarDespesa(id: string) {
+// Excluir tira a despesa dos meses futuros, mas mantém o mês atual e os passados (histórico).
+// Com definitivo=true (despesa já inativa) apaga tudo, inclusive o histórico.
+export async function deletarDespesa(id: string, definitivo = false) {
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Não autenticado' }
 
+  const mesAtual = mesAtualSP()
+
+  if (!definitivo) {
+    const { data: ocorridas } = await supabase
+      .from('despesas_valores')
+      .select('mes_referencia')
+      .eq('despesa_id', id)
+      .eq('user_id', user.id)
+      .lte('mes_referencia', mesAtual)
+      .gt('valor', 0)
+      .limit(1)
+
+    if (ocorridas?.length) {
+      await supabase.from('despesas_valores').delete().eq('despesa_id', id).eq('user_id', user.id).gt('mes_referencia', mesAtual)
+      await supabase.from('despesas').update({ ativa: false }).eq('id', id).eq('user_id', user.id)
+      revalidatePath('/despesas')
+      revalidatePath('/dashboard')
+      revalidatePath('/checklist')
+      return { success: true }
+    }
+  }
+
   await supabase.from('despesas').delete().eq('id', id).eq('user_id', user.id)
   revalidatePath('/despesas')
   revalidatePath('/dashboard')
+  revalidatePath('/checklist')
   return { success: true }
 }
 

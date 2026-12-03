@@ -1,6 +1,7 @@
 'use server'
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { mesAtualSP } from '@/lib/utils'
 import { calcPrevisoes } from '@/lib/previsao'
 import { garantirAbertura, recalcularSaldoAtual } from '@/lib/reservas-db'
 
@@ -37,6 +38,9 @@ export async function getChecklistData(mesRef: number): Promise<ChecklistData> {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { faturas: [], despesas: [], receitas: [], concluidos: {}, valoresPagos: {} }
 
+  // Item inativo continua aparecendo no mês atual e nos passados; só some dos meses futuros
+  const filtroAtiva = mesRef > mesAtualSP() ? [true] : [true, false]
+
   // Todas as 4 queries em paralelo
   const [
     { data: lancamentos },
@@ -53,14 +57,14 @@ export async function getChecklistData(mesRef: number): Promise<ChecklistData> {
       .from('despesas')
       .select('id, descricao, dia_vencimento, despesas_valores!inner(valor, mes_referencia)')
       .eq('user_id', user.id)
-      .eq('ativa', true)
+      .in('ativa', filtroAtiva)
       .eq('despesas_valores.mes_referencia', mesRef)
       .gt('despesas_valores.valor', 0),
     supabase
       .from('receitas')
       .select('id, descricao, receitas_valores!inner(valor, mes_referencia)')
       .eq('user_id', user.id)
-      .eq('ativa', true)
+      .in('ativa', filtroAtiva)
       .eq('receitas_valores.mes_referencia', mesRef)
       .gt('receitas_valores.valor', 0),
     supabase
