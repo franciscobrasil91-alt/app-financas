@@ -46,10 +46,14 @@ export function AportesPrevistosGrid({ aplicacoes, meses }: Props) {
   function preencherTodos(aplicacaoId: string) {
     const v = parse(base[aplicacaoId] ?? '')
     if (!(v > 0)) return toast.error('Digite um valor para replicar')
-    const valores = Object.fromEntries(meses.map((m) => [m, v]))
+    const valores: Record<number, number> = {}
+    for (const m of meses) valores[m] = v
     startTransition(async () => {
       const r = await salvarAportesPrevistos(aplicacaoId, valores)
-      if (r.error) return toast.error(r.error)
+      if (r.error) {
+        toast.error(r.error)
+        return
+      }
       setCelulas((p) => ({ ...p, ...Object.fromEntries(meses.map((m) => [`${aplicacaoId}|${m}`, fmt(v)])) }))
       setSalvos((p) => ({ ...p, ...Object.fromEntries(meses.map((m) => [`${aplicacaoId}|${m}`, v])) }))
       toast.success(`Aporte de ${fmt(v)} previsto em todos os meses`)
