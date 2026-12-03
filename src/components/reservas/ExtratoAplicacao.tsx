@@ -26,6 +26,8 @@ export function ExtratoAplicacao({ aplicacaoId, movimentos, saldoAtual }: Props)
 
   const [valorAtual, setValorAtual] = useState('')
   const [dataAtual, setDataAtual] = useState(hoje())
+  const [irBanco, setIrBanco] = useState('')
+  const [iofBanco, setIofBanco] = useState('')
 
   const [tipo, setTipo] = useState<'aporte' | 'resgate'>('aporte')
   const [valorMov, setValorMov] = useState('')
@@ -44,7 +46,13 @@ export function ExtratoAplicacao({ aplicacaoId, movimentos, saldoAtual }: Props)
     e.preventDefault()
     const v = num(valorAtual)
     if (isNaN(v) || v < 0) return toast.error('Informe o valor atual')
-    enviar({ aplicacao_id: aplicacaoId, tipo: 'saldo', data: dataAtual, valor: v }, 'Valor atual salvo', () => setValorAtual(''))
+    const temImp = irBanco !== '' || iofBanco !== ''
+    const impostos = temImp ? (num(irBanco || '0') || 0) + (num(iofBanco || '0') || 0) : undefined
+    enviar(
+      { aplicacao_id: aplicacaoId, tipo: 'saldo', data: dataAtual, valor: v, impostos },
+      'Valor atual salvo',
+      () => { setValorAtual(''); setIrBanco(''); setIofBanco('') }
+    )
   }
 
   function salvarMovimento(e: React.FormEvent) {
@@ -92,6 +100,14 @@ export function ExtratoAplicacao({ aplicacaoId, movimentos, saldoAtual }: Props)
               <Label className="text-xs">Data</Label>
               <Input type="date" value={dataAtual} onChange={(e) => setDataAtual(e.target.value)} />
             </div>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Impostos no resgate, como aparece no app do banco (opcional)</Label>
+            <div className="grid grid-cols-2 gap-2">
+              <Input inputMode="decimal" placeholder="Imposto de Renda" value={irBanco} onChange={(e) => setIrBanco(e.target.value.replace(/[^\d,\.]/g, ''))} />
+              <Input inputMode="decimal" placeholder="IOF" value={iofBanco} onChange={(e) => setIofBanco(e.target.value.replace(/[^\d,\.]/g, ''))} />
+            </div>
+            <p className="text-xs text-muted-foreground">Com isso o líquido deixa de ser estimado e passa a usar o cálculo do banco.</p>
           </div>
           <Button type="submit" size="sm" disabled={pending || !valorAtual} className="bg-orange-500 hover:bg-orange-600">
             {pending && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />} Salvar valor atual
@@ -144,6 +160,7 @@ export function ExtratoAplicacao({ aplicacaoId, movimentos, saldoAtual }: Props)
                   <p className="text-sm">
                     {m.tipo === 'aporte' ? 'Aporte' : m.tipo === 'resgate' ? 'Resgate' : 'Valor atual informado'}
                     {m.observacao && <span className="text-muted-foreground"> · {m.observacao}</span>}
+                    {m.tipo === 'saldo' && m.impostos != null && <span className="text-muted-foreground"> · impostos {formatCurrency(m.impostos)}</span>}
                   </p>
                   <p className="text-xs text-muted-foreground">{fmtData(m.data)}</p>
                 </div>

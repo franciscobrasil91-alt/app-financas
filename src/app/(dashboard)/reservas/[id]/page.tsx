@@ -51,6 +51,8 @@ export default async function ExtratoPage({ params }: { params: { id: string } }
           <p className="text-xs text-muted-foreground">
             {a.tributacao === 'isento'
               ? 'Isento de IR'
+              : liq.calibradoEm
+                ? `IR/IOF do banco (${fmtData(liq.calibradoEm)}): ${formatCurrency(liq.ir)}`
               : liq.rendimento > 0 && liq.confiavel
                 ? `IR/IOF estimado: ${formatCurrency(liq.ir + liq.iof)}`
                 : 'Sem rendimento a tributar ainda'}
@@ -60,7 +62,7 @@ export default async function ExtratoPage({ params }: { params: { id: string } }
           <p className="text-xs text-muted-foreground uppercase tracking-wide">Rendimento acumulado</p>
           <p className="text-xl font-bold tabular-nums">{formatCurrency(liq.rendimento)}</p>
           <p className="text-xs text-muted-foreground">
-            {rendPct !== null ? `${rendPct.toFixed(2).replace('.', ',')}% sobre ${formatCurrency(liq.principal)} aportados` : '—'}
+            {liq.calibradoEm ? 'Veja o rendimento no app do banco' : rendPct !== null ? `${rendPct.toFixed(2).replace('.', ',')}% sobre ${formatCurrency(liq.principal)} aportados` : '—'}
           </p>
         </div>
         <div className="rounded-lg border bg-white p-4">

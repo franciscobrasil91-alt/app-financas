@@ -18,12 +18,12 @@ export async function getMovimentosPorAplicacao(): Promise<Record<string, Mov[]>
   if (!user) return {}
   const { data, error } = await supabase
     .from('aplicacao_movimentos')
-    .select('id, aplicacao_id, tipo, data, valor, observacao, gasto_id, created_at')
+    .select('id, aplicacao_id, tipo, data, valor, observacao, gasto_id, impostos, created_at')
     .eq('user_id', user.id)
   if (error || !data) return {}
   const out: Record<string, Mov[]> = {}
   for (const m of data as any[]) {
-    ;(out[m.aplicacao_id] ??= []).push({ ...m, valor: Number(m.valor) })
+    ;(out[m.aplicacao_id] ??= []).push({ ...m, valor: Number(m.valor), impostos: m.impostos != null ? Number(m.impostos) : null })
   }
   return out
 }
@@ -45,11 +45,11 @@ export async function getExtrato(aplicacaoId: string) {
 
   const { data } = await supabase
     .from('aplicacao_movimentos')
-    .select('id, tipo, data, valor, observacao, gasto_id, created_at')
+    .select('id, tipo, data, valor, observacao, gasto_id, impostos, created_at')
     .eq('aplicacao_id', aplicacaoId)
     .eq('user_id', user.id)
 
-  const movimentos = ordenar(((data ?? []) as any[]).map((m) => ({ ...m, valor: Number(m.valor) })))
+  const movimentos = ordenar(((data ?? []) as any[]).map((m) => ({ ...m, valor: Number(m.valor), impostos: m.impostos != null ? Number(m.impostos) : null })))
   return { aplicacao: ap as any, movimentos }
 }
 
@@ -59,6 +59,7 @@ export async function registrarMovimento(payload: {
   data: string
   valor: number
   observacao?: string
+  impostos?: number // IR + IOF mostrados pelo banco (só para tipo 'saldo')
 }) {
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -79,14 +80,37 @@ export async function registrarMovimento(payload: {
 
   await garantirAbertura(supabase, user.id, ap as any)
 
-  const { error } = await supabase.from('aplicacao_movimentos').insert({
-    user_id: user.id,
-    aplicacao_id: payload.aplicacao_id,
-    tipo: payload.tipo,
-    data: payload.data,
+  const impostos = payload.tipo === 'saldo' && payload.impostos != null && payload.impostos >= 0 ? payload.impostos : null
+
+  // Um único valor atual por dia: se já existe, atualiza
+  let existenteId: string | null = null
+  if (payload.tipo === 'saldo') {
+    const { data: ex } = await supabase
+      .from('aplicacao_movimentos')
+      .select('id')
+      .eq('aplicacao_id', payload.aplicacao_id)
+      .eq('user_id', user.id)
+      .eq('tipo', 'saldo')
+      .eq('data', payload.data)
+      .limit(1)
+      .maybeSingle()
+    existenteId = (ex as any)?.id ?? null
+  }
+
+  const linha = {
     valor: payload.valor,
     observacao: payload.observacao?.trim() || null,
-  })
+    ...(payload.tipo === 'saldo' ? { impostos } : {}),
+  }
+  const { error } = existenteId
+    ? await supabase.from('aplicacao_movimentos').update(linha as any).eq('id', existenteId).eq('user_id', user.id)
+    : await supabase.from('aplicacao_movimentos').insert({
+        user_id: user.id,
+        aplicacao_id: payload.aplicacao_id,
+        tipo: payload.tipo,
+        data: payload.data,
+        ...linha,
+      } as any)
   if (error) return { error: error.message }
 
   await recalcularSaldoAtual(supabase, user.id, payload.aplicacao_id)

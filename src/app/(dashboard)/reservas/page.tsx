@@ -81,7 +81,7 @@ export default async function ReservasPage() {
                     <span className="text-orange-600 font-semibold">
                       {formatCurrency(a.saldo_atual)} atual
                     </span>
-                    {liq && liq.rendimento > 0 && a.tributacao !== 'isento' && (
+                    {liq && (liq.rendimento > 0 || liq.calibradoEm) && a.tributacao !== 'isento' && (
                       <span className="text-emerald-600">
                         {formatCurrency(liq.liquido)} líquido se sacar
                       </span>
