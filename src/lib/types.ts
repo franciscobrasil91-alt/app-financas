@@ -159,3 +159,20 @@ export interface ProjecaoMes {
   saldo: number
   deficit: boolean
 }
+
+// ── Evolução da reserva (Dashboard) ────────────────────────
+export interface PontoReserva {
+  label: string
+  valor: number        // reserva projetada (bruta), com rendimento e aportes previstos
+  semRendimento: number // só o saldo de hoje + aportes (o que teria sem render nada)
+}
+
+export interface EvolucaoReserva {
+  pontos: PontoReserva[]
+  hoje: number
+  em12: number
+  fim: number
+  aportesPrevistos: number // soma dos aportes previstos no período
+  taxaMedia: number        // % a.a. ponderada pelo saldo
+  usaTaxaReal: boolean     // false = só taxas cadastradas
+}

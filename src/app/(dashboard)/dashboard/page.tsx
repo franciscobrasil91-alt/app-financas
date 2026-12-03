@@ -1,10 +1,11 @@
 import { mesRefPadrao } from '@/lib/utils'
-import { getDashboardData, getProjecao } from './actions'
+import { getDashboardData, getProjecao, getEvolucaoReserva } from './actions'
 import { MonthSelector } from '@/components/dashboard/MonthSelector'
 import { SummaryCards } from '@/components/dashboard/SummaryCards'
 import { ProjecaoChart } from '@/components/dashboard/ProjecaoChart'
 import { RelatorioDialog } from '@/components/dashboard/RelatorioDialog'
 import { MiniChecklist } from '@/components/dashboard/MiniChecklist'
+import { EvolucaoReservaChart } from '@/components/dashboard/EvolucaoReservaChart'
 import { createClient } from '@/lib/supabase/server'
 
 interface PageProps {
@@ -30,9 +31,10 @@ export default async function DashboardPage({ searchParams }: PageProps) {
     ?? 'você'
   const primeiroNome = nome.split(' ')[0]
 
-  const [summary, projecao] = await Promise.all([
+  const [summary, projecao, evolucaoReserva] = await Promise.all([
     getDashboardData(mesRef),
     getProjecao(mesRef),
+    getEvolucaoReserva(24),
   ])
 
   const defaultSummary = {
@@ -73,6 +75,9 @@ export default async function DashboardPage({ searchParams }: PageProps) {
           <MiniChecklist mesRef={mesRef} />
         </div>
       </div>
+
+      {/* Evolução da reserva */}
+      {evolucaoReserva && <EvolucaoReservaChart dados={evolucaoReserva} />}
 
     </div>
   )

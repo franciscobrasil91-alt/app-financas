@@ -1,8 +1,10 @@
 'use server'
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { addMonthsToRef, mesReferenciaLabelCurto } from '@/lib/utils'
-import type { DashboardSummary, ProjecaoMes } from '@/lib/types'
+import { addMonthsToRef, mesReferenciaLabelCurto, dateToMesRef, gerarGradeMeses } from '@/lib/utils'
+import type { DashboardSummary, ProjecaoMes, EvolucaoReserva } from '@/lib/types'
+import { taxaEstimada } from '@/lib/reservas'
+import { getMovimentosPorAplicacao } from '../reservas/extrato-actions'
 import { calcPrevisoes, restantePorCartao, totalRestante } from '@/lib/previsao'
 
 export async function getDashboardData(mesRef: number) {
@@ -200,4 +202,85 @@ export async function salvarSaldoBancario(mesRef: number, saldo: number) {
   if (error) return { error: error.message }
   revalidatePath('/dashboard')
   return { success: true }
+}
+
+// Evolução futura da reserva: saldo de hoje + rendimento (taxa real estimada, ou a cadastrada) + aportes previstos.
+export async function getEvolucaoReserva(qtd = 24): Promise<EvolucaoReserva | null> {
+  const supabase = createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return null
+
+  const mesAtual = dateToMesRef(new Date())
+  const meses = gerarGradeMeses(mesAtual, qtd)
+
+  const [{ data: aps }, movsPorAplic, { data: feitos }] = await Promise.all([
+    supabase
+      .from('aplicacoes')
+      .select('id, saldo_atual, taxa_anual, valores:aportes_valores(mes_referencia, valor)')
+      .eq('user_id', user.id)
+      .eq('ativa', true),
+    getMovimentosPorAplicacao(),
+    supabase
+      .from('gastos_avista')
+      .select('aplicacao_id, valor')
+      .eq('user_id', user.id)
+      .eq('mes_referencia', mesAtual)
+      .not('aplicacao_id', 'is', null),
+  ])
+  if (!aps?.length) return null
+
+  const feitoMes = new Map<string, number>()
+  for (const g of (feitos ?? []) as any[]) {
+    feitoMes.set(g.aplicacao_id, (feitoMes.get(g.aplicacao_id) ?? 0) + Number(g.valor))
+  }
+
+  const hoje = (aps as any[]).reduce((s, a) => s + Number(a.saldo_atual ?? 0), 0)
+  const valor = new Array(qtd + 1).fill(0)
+  const semRend = new Array(qtd + 1).fill(0)
+  valor[0] = hoje
+  semRend[0] = hoje
+
+  let usaTaxaReal = false
+  let taxaPonderada = 0
+  let aportesPrevistos = 0
+
+  for (const a of aps as any[]) {
+    const saldo0 = Number(a.saldo_atual ?? 0)
+    const real = taxaEstimada(movsPorAplic[a.id] ?? [])
+    if (real) usaTaxaReal = true
+    const taxa = real ? real.taxa : Number(a.taxa_anual ?? 0)
+    taxaPonderada += taxa * saldo0
+    const i = Math.pow(1 + taxa / 100, 1 / 12) - 1
+    const planejado: Record<number, number> = {}
+    for (const v of a.valores ?? []) planejado[v.mes_referencia] = Number(v.valor)
+
+    let v = saldo0
+    let sem = saldo0
+    meses.forEach((mes, k) => {
+      // no mês atual, o que já foi aportado está dentro do saldo de hoje
+      const previsto = planejado[mes] ?? 0
+      const aporte = k === 0 ? Math.max(0, previsto - (feitoMes.get(a.id) ?? 0)) : previsto
+      v = v * (1 + i) + aporte
+      sem += aporte
+      aportesPrevistos += aporte
+      valor[k + 1] += v
+      semRend[k + 1] += sem
+    })
+  }
+
+  const pontos = valor.map((v, k) => ({
+    label: k === 0 ? 'Hoje' : mesReferenciaLabelCurto(meses[k - 1]),
+    valor: Math.round(v * 100) / 100,
+    semRendimento: Math.round(semRend[k] * 100) / 100,
+  }))
+
+  return {
+    pontos,
+    hoje,
+    em12: pontos[Math.min(12, qtd)].valor,
+    fim: pontos[qtd].valor,
+    aportesPrevistos,
+    taxaMedia: hoje > 0 ? taxaPonderada / hoje : 0,
+    usaTaxaReal,
+  }
 }
